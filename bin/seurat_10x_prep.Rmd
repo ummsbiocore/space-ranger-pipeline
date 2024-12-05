@@ -1,0 +1,85 @@
+---
+title: "Visium HD spatial datasets Seurat preprocessing"
+output:
+  html_document:
+params:
+  input_dir: "spaceranger/output/directory/"
+  sample_id: "SO-A1"
+---
+
+```{r setup, include=FALSE}
+all_times <- list()  # store the time for each chunk
+knitr::knit_hooks$set(time_it = local({
+  now <- NULL
+  function(before, options) {
+    if (before) {
+      now <<- Sys.time()
+    } else {
+      res <- difftime(Sys.time(), now, units = "secs")
+      all_times[[options$label]] <<- res
+    }
+  }
+}))
+knitr::opts_chunk$set(
+  tidy = 'styler',
+  message = FALSE,
+  warning = FALSE,
+  fig.width = 10,
+  time_it = TRUE,
+  error = TRUE
+)
+```
+
+```{r install, include=FALSE}
+library(Seurat)
+library(ggplot2)
+library(patchwork)
+library(dplyr)
+```
+
+## Visium HD seurat overview
+
+```{r data, include=FALSE}
+object <- Load10X_Spatial(data.dir = input_dir, bin.size = c(2, 8, 16))
+
+# Set default assay to 8um
+Assays(object)
+DefaultAssay(object) <- "Spatial.008um"
+
+saveRDS(object, file=paste0(sample_id, ".filtered.rds"))
+```
+
+```{r qc, fig.height=5}
+vln.plot <- VlnPlot(object, features = 'nCount_Spatial.008um', pt.size = 0) + theme(axis.text = element_text(size = 4)) + NoLegend()
+count.plot <- SpatialFeaturePlot(object, features = 'nCount_Spatial.008um') + theme(legend.position = "right")
+
+vln.plot | count.plot
+```
+
+## Normalize datasets
+
+Using standard log-normalization for spatial data.You can use the raw unprocessed RDS for your chosen normalization methods
+
+```{r normalize}
+DefaultAssay(object) <- "Spatial.008um"
+object <- NormalizeData(object)
+
+DefaultAssay(object) <- "Spatial.016um"
+object <- NormalizeData(object)
+
+saveRDS(object, file=paste0(sample_id, ".filtered.norm.rds"))
+```
+
+## Visualize gene expression 
+
+```{r feature.plots}
+# switch spatial resolution to 16um from 8um
+DefaultAssay(object) <- "Spatial.016um"
+p1 <- SpatialFeaturePlot(object, features = "Rorb") + ggtitle("Rorb expression (16um)")
+
+# switch back to 8um
+DefaultAssay(object) <- "Spatial.008um"
+p2 <- SpatialFeaturePlot(object, features = "Hpca") + ggtitle("Hpca expression (8um)")
+
+p1 | p2
+```
