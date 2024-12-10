@@ -239,19 +239,42 @@ container "quay.io/viascientific/spatial-seurat:5.1.0"
 
 script:
 """
-mkdir $sample_id
-tar -C $sample_id --strip-components=1 -xzf $in_spaceranger_outs
+mkdir ${sample_id}
+tar -C ${sample_id} --strip-components=1 -xzf $in_spaceranger_outs
+
+mv ${sample_id}/outs ${sample_id}_outs
+
+echo "Space ranger output contents:"
+
+export curr_dir=\$(pwd)
+
+echo "Current Dir: \${curr_dir}"
+
+export RMD_PATH=\$(which seurat_10x_prep.Rmd)
+export IN_DIR=\$(readlink -f '${sample_id}_outs')
+
+echo "Sample ID: $sample_id"
+echo "Rmd path: \${RMD_PATH}"
 
 Rscript -e "
-  input_dir <- 'SD-A1';
-  sample_id <- 'SD-A1';
+  setwd( Sys.getenv('curr_dir') );
+  input_dir <- Sys.getenv('IN_DIR');
+  sample_id <- '$sample_id';
+  output_directory <- Sys.getenv('curr_dir');
   rmarkdown::render(
-    input = 'seurat_10x_prep.Rmd',
-    output_file = 'SD-A1_report.html',
-    params = list(input_dir = input_dir, sample_id = sample_id)
+    input = Sys.getenv('RMD_PATH'),
+    output_file = '${sample_id}_report.html',
+    output_dir = Sys.getenv('curr_dir'),
+    params = list(
+    	input_dir = input_dir,
+    	sample_id = sample_id,
+    	output_directory = output_directory
+    )
   )
 "
 
+echo "Current outputs:"
+ls .
 """
 }
 

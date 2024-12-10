@@ -5,6 +5,7 @@ output:
 params:
   input_dir: "spaceranger/output/directory/"
   sample_id: "SO-A1"
+  output_directory: "/abs/path/"
 ---
 
 ```{r setup, include=FALSE}
@@ -46,7 +47,7 @@ object <- Load10X_Spatial(data.dir = input_dir, bin.size = c(2, 8, 16))
 Assays(object)
 DefaultAssay(object) <- "Spatial.008um"
 
-saveRDS(object, file=paste0(sample_id, ".filtered.rds"))
+saveRDS(object, file=file.path(output_directory, paste0(sample_id, ".filtered.rds") ))
 ```
 
 ```{r qc, fig.height=5}
@@ -67,7 +68,7 @@ object <- NormalizeData(object)
 DefaultAssay(object) <- "Spatial.016um"
 object <- NormalizeData(object)
 
-saveRDS(object, file=paste0(sample_id, ".filtered.norm.rds"))
+saveRDS(object, file=file.path(output_directory, paste0(sample_id, ".filtered.norm.rds") ))
 ```
 
 ## Visualize gene expression 
