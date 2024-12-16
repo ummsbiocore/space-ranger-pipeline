@@ -3,13 +3,13 @@ params.outdir = 'results'
 
 
 if (!params.reference_genome){params.reference_genome = ""} 
-if (!params.Probe_Set){params.Probe_Set = ""} 
+if (!params.probe_set){params.probe_set = ""} 
 if (!params.Fastq_Reads){params.Fastq_Reads = ""} 
 if (!params.CytAssist_Archive){params.CytAssist_Archive = ""} 
 if (!params.mate){params.mate = ""} 
 
 g_8_1_g_3 = file(params.reference_genome, type: 'any')
-g_9_2_g_3 = file(params.Probe_Set, type: 'any')
+g_9_2_g_3 = file(params.probe_set, type: 'any')
 if (params.Fastq_Reads){
 Channel
 	.fromFilePairs( params.Fastq_Reads,checkExists:true , size: params.mate == "single" ? 1 : params.mate == "pair" ? 2 : params.mate == "triple" ? 3 : params.mate == "quadruple" ? 4 : -1 ) 
@@ -152,7 +152,7 @@ if ($HOSTNAME == "default"){
 //* platform
 //* autofill
 
-process Space_Ranger_Count_copy {
+process Space_Ranger_Adapter {
 
 publishDir params.outdir, mode: 'copy', saveAs: {filename -> if (filename =~ /${name}_web_summary.html$/) "Web_Summary/$filename"}
 publishDir params.outdir, mode: 'copy', saveAs: {filename -> if (filename =~ /${name}_metrics_summary.csv$/) "Summary_Metrics/$filename"}
@@ -224,20 +224,20 @@ if ($HOSTNAME == "default"){
 
 process SpatialSeuratAnalysis {
 
-publishDir params.outdir, mode: 'copy', saveAs: {filename -> if (filename =~ /${sample_id}.filtered.norm.rds$/) "filtered_suerat_norm_rds/$filename"}
-publishDir params.outdir, mode: 'copy', saveAs: {filename -> if (filename =~ /${sample_id}_report.html$/) "overview_report/$filename"}
+publishDir params.outdir, mode: 'copy', saveAs: {filename -> if (filename =~ /${sample_id}_seurat$/) "seurat_directory/$filename"}
 input:
  tuple val(sample_id), file(in_spaceranger_outs)
 
 output:
- path "${sample_id}.filtered.rds"  ,emit:g_33_rdsFile00 
- path "${sample_id}.filtered.norm.rds"  ,emit:g_33_rdsFile11 
- path "${sample_id}_report.html"  ,emit:g_33_outputFileHTML22 
+ path "${sample_id}_seurat"  ,emit:g_33_directory00 
 
 container "quay.io/viascientific/spatial-seurat:5.1.0"
 
 
 script:
+
+sample_outdir = sample_id + "_seurat"
+
 """
 mkdir ${sample_id}
 tar -C ${sample_id} --strip-components=1 -xzf $in_spaceranger_outs
@@ -273,8 +273,10 @@ Rscript -e "
   )
 "
 
-echo "Current outputs:"
-ls .
+mkdir -p ${sample_outdir}
+mv "${sample_id}.filtered.rds" "${sample_outdir}/"
+mv "${sample_id}.filtered.norm.rds" "${sample_outdir}/"
+mv "${sample_id}_report.html" "${sample_outdir}/"
 """
 }
 
@@ -287,22 +289,20 @@ g_3_space_ranger_out_targz00_g_31 = Space_Ranger_Count.out.g_3_space_ranger_out_
 (g_3_space_ranger_out_targz00_g_33) = [g_3_space_ranger_out_targz00_g_31]
 
 
-Space_Ranger_Count_copy(g_3_space_ranger_out_targz00_g_31)
-g_31_cloupe00 = Space_Ranger_Count_copy.out.g_31_cloupe00
-g_31_h5_file11 = Space_Ranger_Count_copy.out.g_31_h5_file11
-g_31_outputFileHTML22 = Space_Ranger_Count_copy.out.g_31_outputFileHTML22
-g_31_outFileTSV33 = Space_Ranger_Count_copy.out.g_31_outFileTSV33
-g_31_outputDir44 = Space_Ranger_Count_copy.out.g_31_outputDir44
-g_31_h5_file55 = Space_Ranger_Count_copy.out.g_31_h5_file55
-g_31_h5_file66 = Space_Ranger_Count_copy.out.g_31_h5_file66
-g_31_h5_file77 = Space_Ranger_Count_copy.out.g_31_h5_file77
-g_31_outputDir88 = Space_Ranger_Count_copy.out.g_31_outputDir88
+Space_Ranger_Adapter(g_3_space_ranger_out_targz00_g_31)
+g_31_cloupe00 = Space_Ranger_Adapter.out.g_31_cloupe00
+g_31_h5_file11 = Space_Ranger_Adapter.out.g_31_h5_file11
+g_31_outputFileHTML22 = Space_Ranger_Adapter.out.g_31_outputFileHTML22
+g_31_outFileTSV33 = Space_Ranger_Adapter.out.g_31_outFileTSV33
+g_31_outputDir44 = Space_Ranger_Adapter.out.g_31_outputDir44
+g_31_h5_file55 = Space_Ranger_Adapter.out.g_31_h5_file55
+g_31_h5_file66 = Space_Ranger_Adapter.out.g_31_h5_file66
+g_31_h5_file77 = Space_Ranger_Adapter.out.g_31_h5_file77
+g_31_outputDir88 = Space_Ranger_Adapter.out.g_31_outputDir88
 
 
 SpatialSeuratAnalysis(g_3_space_ranger_out_targz00_g_33)
-g_33_rdsFile00 = SpatialSeuratAnalysis.out.g_33_rdsFile00
-g_33_rdsFile11 = SpatialSeuratAnalysis.out.g_33_rdsFile11
-g_33_outputFileHTML22 = SpatialSeuratAnalysis.out.g_33_outputFileHTML22
+g_33_directory00 = SpatialSeuratAnalysis.out.g_33_directory00
 
 
 }
