@@ -4,15 +4,19 @@ params.outdir = 'results'
 
 if (!params.reference_genome){params.reference_genome = ""} 
 if (!params.probe_set){params.probe_set = ""} 
-if (!params.Fastq_Reads){params.Fastq_Reads = ""} 
+if (!params.reads){params.reads = ""} 
 if (!params.CytAssist_Archive){params.CytAssist_Archive = ""} 
 if (!params.mate){params.mate = ""} 
+if (!params.default_assay){params.default_assay = ""} 
+if (!params.Metadata){params.Metadata = ""} 
+if (!params.npcs){params.npcs = ""} 
+if (!params.normalization_method){params.normalization_method = ""} 
 
 g_8_1_g_3 = file(params.reference_genome, type: 'any')
 g_9_2_g_3 = file(params.probe_set, type: 'any')
-if (params.Fastq_Reads){
+if (params.reads){
 Channel
-	.fromFilePairs( params.Fastq_Reads,checkExists:true , size: params.mate == "single" ? 1 : params.mate == "pair" ? 2 : params.mate == "triple" ? 3 : params.mate == "quadruple" ? 4 : -1 ) 
+	.fromFilePairs( params.reads,checkExists:true , size: params.mate == "single" ? 1 : params.mate == "pair" ? 2 : params.mate == "triple" ? 3 : params.mate == "quadruple" ? 4 : -1 ) 
 	.set{g_11_3_g_3}
   } else {  
 	g_11_3_g_3 = Channel.empty()
@@ -20,6 +24,12 @@ Channel
 
 g_13_0_g_3 = file(params.CytAssist_Archive, type: 'any')
 Channel.value(params.mate).set{g_18_4_g_3}
+Channel.value(params.default_assay).set{g_40_1_g_33}
+g_41_5_g_3 = file(params.Metadata, type: 'any')
+Channel.value(params.npcs).set{g_42_2_g_33}
+(g_42_1_g_35) = [g_42_2_g_33]
+Channel.value(params.normalization_method).set{g_43_3_g_33}
+(g_43_2_g_35) = [g_43_3_g_33]
 
 //* autofill
 if ($HOSTNAME == "default"){
@@ -35,10 +45,11 @@ process Space_Ranger_Count {
 publishDir params.outdir, mode: 'copy', saveAs: {filename -> if (filename =~ /${name}.tar.gz$/) "space_ranger_output_tarball/$filename"}
 input:
  path in_cyt_assist_img_archive
- path reference
+ path reference_genome
  path probe_set_csv
  tuple val(name), file(reads)
  val mate
+ path Metadata
 
 output:
  tuple val(name), file("${name}.tar.gz")  ,emit:g_3_space_ranger_out_targz00_g_31 
@@ -101,26 +112,12 @@ mkdir -p IMAGES
 unzip -j $in_cyt_assist_img_archive -d IMAGES || true
 
 echo "=======Inferring correct Cytassist image======="
-inferred_cyt_image=""
-inferred_area_id=\$(echo $sample_id | cut -d'-' -f2)
-echo "inferred Area: \$inferred_area_id"
-
-for image_tif in IMAGES/*; do
-    if [[ "\$image_tif" == *"_\${inferred_area_id}_"* ]]; then
-        inferred_cyt_image="\$image_tif"
-        break
-    fi
-done
-
-if [[ -z "\$inferred_cyt_image" ]]; then
-    echo "Error: Could not infer Cytassist image from sample name: $sample_id"
-    exit 1
-fi
+export inferred_cyt_image=\$(find_slide.sh IMAGES ${Metadata} ${name})
 
 echo "=======Preparing reference======="
-echo "Reference: $reference"
+echo "Reference: $reference_genome"
 mkdir REF
-tar -C REF/ --strip-components=1 -xzf $reference
+tar -C REF/ --strip-components=1 -xzf $reference_genome
 
 echo "=======Running Spaceranger======="
 spaceranger count \
@@ -224,67 +221,166 @@ if ($HOSTNAME == "default"){
 
 process SpatialSeuratAnalysis {
 
-publishDir params.outdir, mode: 'copy', saveAs: {filename -> if (filename =~ /${sample_id}_seurat$/) "seurat_directory/$filename"}
+publishDir params.outdir, mode: 'copy', saveAs: {filename -> if (filename =~ /${sample_id}_seurat$/) "sample_seurat_directory/$filename"}
 input:
  tuple val(sample_id), file(in_spaceranger_outs)
+ val bin_size
+ val npcs
+ val normalization_method
 
 output:
  path "${sample_id}_seurat"  ,emit:g_33_directory00 
+ path "${sample_id}_seurat/${sample_id}_sketched.rds"  ,emit:g_33_rdsFile10_g_35 
 
-container "quay.io/viascientific/spatial-seurat:5.1.0"
+container "quay.io/viascientific/spatial-seurat:5.2.0"
 
 
 script:
 
 sample_outdir = sample_id + "_seurat"
+spaceranger_sample_out = sample_id + "_outs"
+
+var_features = params.SpatialSeuratAnalysis.var_features
 
 """
 mkdir ${sample_id}
 tar -C ${sample_id} --strip-components=1 -xzf $in_spaceranger_outs
 
-mv ${sample_id}/outs ${sample_id}_outs
-
-echo "Space ranger output contents:"
-
-export curr_dir=\$(pwd)
-
-echo "Current Dir: \${curr_dir}"
-
-export RMD_PATH=\$(which seurat_10x_prep.Rmd)
-export IN_DIR=\$(readlink -f '${sample_id}_outs')
+mv ${sample_id}/outs ${spaceranger_sample_out}
 
 echo "Sample ID: $sample_id"
-echo "Rmd path: \${RMD_PATH}"
-
-Rscript -e "
-  setwd( Sys.getenv('curr_dir') );
-  input_dir <- Sys.getenv('IN_DIR');
-  sample_id <- '$sample_id';
-  output_directory <- Sys.getenv('curr_dir');
-  rmarkdown::render(
-    input = Sys.getenv('RMD_PATH'),
-    output_file = '${sample_id}_report.html',
-    output_dir = Sys.getenv('curr_dir'),
-    params = list(
-    	input_dir = input_dir,
-    	sample_id = sample_id,
-    	output_directory = output_directory
-    )
-  )
-"
 
 mkdir -p ${sample_outdir}
-mv "${sample_id}.filtered.rds" "${sample_outdir}/"
-mv "${sample_id}.filtered.norm.rds" "${sample_outdir}/"
-mv "${sample_id}_report.html" "${sample_outdir}/"
+
+echo "listing current directory: \$(ls -l .)"
+echo "Turning on Set +x"
+
+set +x
+
+render-sample-anlys.R \
+  -x \$(which sample-anlys.Rmd) \
+  -i "\$(readlink -f ${spaceranger_sample_out})" \
+  -s "${sample_id}" \
+  -b "${bin_size}" \
+  -o "\$(readlink -f ${sample_outdir})" \
+  --detected_genes_low_threshold 0.01 \
+  --detected_genes_high_threshold 0.99 \
+  --umi_count_low_threshold 0.01 \
+  --umi_count_high_threshold 0.99 \
+  --ribosomal_contents_threshold 25 \
+  --mitochondrial_contents_threshold 50 \
+  --norm_method ${normalization_method} \
+  --varFeatures ${var_features} \
+  --remove_mito_genes FALSE \
+  --remove_ribo_genes FALSE \
+  --sketch_rds FALSE \
+  --npcs ${npcs}
+
 """
+
+}
+
+//* autofill
+if ($HOSTNAME == "default"){
+    $CPU  = 4
+    $MEMORY = 64
+}
+//* platform
+//* platform
+//* autofill
+
+process IntegrateSeurats {
+
+publishDir params.outdir, mode: 'copy', saveAs: {filename -> if (filename =~ /integration_result\/integrated_seurat.rds$/) "integrated_seurat/$filename"}
+input:
+ path in_seurat
+ val npcs
+ val normalization_method
+
+output:
+ path integration_result/integrated_seurat.rds  ,emit:g_35_rdsFile00_g_37 
+ path integration_result/integration.html  ,emit:g_35_outputFileHTML11 
+
+container "quay.io/viascientific/spatial-seurat:5.2.0"
+
+
+script:
+
+"""
+echo "listing current directory: \$(ls -l .)"
+
+render-integrated-anlys.R \
+  -x \$(which integrated-anlys-visiumhd.Rmd) \
+  -i "\$(readlink -f ${spaceranger_sample_out})" \
+  -s "${sample_id}" \
+  -n ${number_cells} \
+  -m "LeverageScore" \
+  -a "${assay}" \
+  -o "\$(readlink -f ${sample_outdir})"
+  -p ${npcs}
+
+render-integrated-anlys.R \
+-r "output_directory/SD-A1_processed.rds,output_directory/SD-D1_processed.rds" \
+-t .008um \
+-n ${normalization_method} \
+-p ${npcs} \
+-i \$(which integrated-anlys-visiumhd.Rmd) \
+-o integration_result
+
+"""
+}
+
+//* autofill
+if ($HOSTNAME == "default"){
+    $CPU  = 1
+    $MEMORY = 60
+}
+//* platform
+//* platform
+//* autofill
+
+process Create_h5ad {
+
+publishDir params.outdir, mode: 'copy', saveAs: {filename -> if (filename =~ /.*.h5ad$/) "IntegratedH5ad/$filename"}
+input:
+ path seurat_obj
+
+output:
+ path "*.h5ad"  ,emit:g_37_h5ad_file00 
+
+label 'scrna_seurat'
+
+script:
+"""
+#!/usr/bin/env Rscript
+
+# libraries
+library(Seurat)
+library(SeuratDisk)
+
+# read data
+seurat_obj <- readRDS("${seurat_obj}")
+
+for (var in colnames(seurat_obj@meta.data)) {
+  if (is.factor(seurat_obj@meta.data[,var])) {
+    seurat_obj@meta.data[,var]=as.character(seurat_obj@meta.data[,var])
+  }
+}
+
+# save h5ad file
+seu_name <- gsub(".rds","","${seurat_obj}")
+SaveH5Seurat(seurat_obj, filename = paste0(seu_name,".h5Seurat"))
+Convert(paste0(seu_name,".h5Seurat"), dest = "h5ad")
+"""
+
+
 }
 
 
 workflow {
 
 
-Space_Ranger_Count(g_13_0_g_3,g_8_1_g_3,g_9_2_g_3,g_11_3_g_3,g_18_4_g_3)
+Space_Ranger_Count(g_13_0_g_3,g_8_1_g_3,g_9_2_g_3,g_11_3_g_3,g_18_4_g_3,g_41_5_g_3)
 g_3_space_ranger_out_targz00_g_31 = Space_Ranger_Count.out.g_3_space_ranger_out_targz00_g_31
 (g_3_space_ranger_out_targz00_g_33) = [g_3_space_ranger_out_targz00_g_31]
 
@@ -301,8 +397,18 @@ g_31_h5_file77 = Space_Ranger_Adapter.out.g_31_h5_file77
 g_31_outputDir88 = Space_Ranger_Adapter.out.g_31_outputDir88
 
 
-SpatialSeuratAnalysis(g_3_space_ranger_out_targz00_g_33)
+SpatialSeuratAnalysis(g_3_space_ranger_out_targz00_g_33,g_40_1_g_33,g_42_2_g_33,g_43_3_g_33)
 g_33_directory00 = SpatialSeuratAnalysis.out.g_33_directory00
+g_33_rdsFile10_g_35 = SpatialSeuratAnalysis.out.g_33_rdsFile10_g_35
+
+
+IntegrateSeurats(g_33_rdsFile10_g_35.collect(),g_42_1_g_35,g_43_2_g_35)
+g_35_rdsFile00_g_37 = IntegrateSeurats.out.g_35_rdsFile00_g_37
+g_35_outputFileHTML11 = IntegrateSeurats.out.g_35_outputFileHTML11
+
+
+Create_h5ad(g_35_rdsFile00_g_37)
+g_37_h5ad_file00 = Create_h5ad.out.g_37_h5ad_file00
 
 
 }
