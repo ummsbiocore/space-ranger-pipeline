@@ -1,23 +1,25 @@
 #!/usr/bin/env Rscript
 
 # Example usage:
-#  Rscript render-sample-anlys.R \
-#    -x sample-anlys.Rmd \
-#    -i /path/to/spaceranger/outs \
-#    -s SAMPLE-ID \
-#    -b .008um \
-#    -o output_directory \
-#    --detected_genes_low_threshold 0.01 \
-#    --detected_genes_high_threshold 0.99 \
-#    --umi_count_low_threshold 0.01 \
-#    --umi_count_high_threshold 0.99 \
-#    --ribosomal_contents_threshold 25 \
-#    --mitochondrial_contents_threshold 50 \
-#    --norm_method LogNormalize \
-#    --varFeatures 2000 \
-#    --remove_mito_genes FALSE \
-#    --remove_ribo_genes FALSE \
-#    --npcs 20
+# Rscript render-sample-anlys.R \
+#   -x sample-anlys.Rmd \
+#   -i /path/to/spaceranger/outs \
+#   -s SAMPLE-ID \
+#   -b .008um \
+#   -o output_directory
+#
+# Optional parameters with defaults:
+#   --detected_genes_low_threshold=0.01 \
+#   --detected_genes_high_threshold=0.99 \
+#   --umi_count_low_threshold=0.01 \
+#   --umi_count_high_threshold=0.99 \
+#   --ribosomal_contents_threshold=25 \
+#   --mitochondrial_contents_threshold=50 \
+#   --norm_method=LogNormalize \
+#   --varFeatures=2000 \
+#   --remove_mito_genes=FALSE \
+#   --remove_ribo_genes=FALSE \
+#   --npcs=20
 
 library(optparse)
 library(rmarkdown)

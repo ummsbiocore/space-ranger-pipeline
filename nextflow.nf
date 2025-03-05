@@ -5,7 +5,7 @@ params.outdir = 'results'
 if (!params.reference_genome){params.reference_genome = ""} 
 if (!params.probe_set){params.probe_set = ""} 
 if (!params.reads){params.reads = ""} 
-if (!params.CytAssist_Archive){params.CytAssist_Archive = ""} 
+if (!params.image_zip_archive){params.image_zip_archive = ""} 
 if (!params.mate){params.mate = ""} 
 if (!params.default_assay){params.default_assay = ""} 
 if (!params.Metadata){params.Metadata = ""} 
@@ -22,14 +22,15 @@ Channel
 	g_11_3_g_3 = Channel.empty()
  }
 
-g_13_0_g_3 = file(params.CytAssist_Archive, type: 'any')
+g_13_0_g_3 = file(params.image_zip_archive, type: 'any')
 Channel.value(params.mate).set{g_18_4_g_3}
 Channel.value(params.default_assay).set{g_40_1_g_33}
+(g_40_3_g_35) = [g_40_1_g_33]
 g_41_5_g_3 = file(params.Metadata, type: 'any')
-Channel.value(params.npcs).set{g_42_2_g_33}
-(g_42_1_g_35) = [g_42_2_g_33]
-Channel.value(params.normalization_method).set{g_43_3_g_33}
-(g_43_2_g_35) = [g_43_3_g_33]
+Channel.value(params.npcs).set{g_42_1_g_35}
+(g_42_2_g_33) = [g_42_1_g_35]
+Channel.value(params.normalization_method).set{g_43_2_g_35}
+(g_43_3_g_33) = [g_43_2_g_35]
 
 //* autofill
 if ($HOSTNAME == "default"){
@@ -230,7 +231,7 @@ input:
 
 output:
  path "${sample_id}_seurat"  ,emit:g_33_directory00 
- path "${sample_id}_seurat/${sample_id}_sketched.rds"  ,emit:g_33_rdsFile10_g_35 
+ path "${sample_id}_seurat/${sample_id}_processed.rds"  ,emit:g_33_rdsFile10_g_35 
 
 container "quay.io/viascientific/spatial-seurat:5.2.0"
 
@@ -263,18 +264,17 @@ render-sample-anlys.R \
   -s "${sample_id}" \
   -b "${bin_size}" \
   -o "\$(readlink -f ${sample_outdir})" \
-  --detected_genes_low_threshold 0.01 \
-  --detected_genes_high_threshold 0.99 \
-  --umi_count_low_threshold 0.01 \
-  --umi_count_high_threshold 0.99 \
-  --ribosomal_contents_threshold 25 \
-  --mitochondrial_contents_threshold 50 \
-  --norm_method ${normalization_method} \
-  --varFeatures ${var_features} \
-  --remove_mito_genes FALSE \
-  --remove_ribo_genes FALSE \
-  --sketch_rds FALSE \
-  --npcs ${npcs}
+  --detected_genes_low_threshold=0.01 \
+  --detected_genes_high_threshold=0.99 \
+  --umi_count_low_threshold=0.01 \
+  --umi_count_high_threshold=0.99 \
+  --ribosomal_contents_threshold=25 \
+  --mitochondrial_contents_threshold=50 \
+  --norm_method=${normalization_method} \
+  --varFeatures=${var_features} \
+  --remove_mito_genes=FALSE \
+  --remove_ribo_genes=FALSE \
+  --npcs=${npcs}
 
 """
 
@@ -282,8 +282,8 @@ render-sample-anlys.R \
 
 //* autofill
 if ($HOSTNAME == "default"){
-    $CPU  = 4
-    $MEMORY = 64
+    $CPU  = 6
+    $MEMORY = 128
 }
 //* platform
 //* platform
@@ -291,41 +291,44 @@ if ($HOSTNAME == "default"){
 
 process IntegrateSeurats {
 
-publishDir params.outdir, mode: 'copy', saveAs: {filename -> if (filename =~ /integration_result\/integrated_seurat.rds$/) "integrated_seurat/$filename"}
+publishDir params.outdir, mode: 'copy', saveAs: {filename -> if (filename =~ /integration_result\/integrated.rds$/) "integrated_seurat/$filename"}
 input:
- path in_seurat
+ path in_seurats
  val npcs
  val normalization_method
+ val target_assay
 
 output:
- path integration_result/integrated_seurat.rds  ,emit:g_35_rdsFile00_g_37 
- path integration_result/integration.html  ,emit:g_35_outputFileHTML11 
+ path "integration_result/integrated.rds"  ,emit:g_35_rdsFile00_g_37 
+ path "integration_result/integration_analysis.html"  ,emit:g_35_outputFileHTML11 
 
 container "quay.io/viascientific/spatial-seurat:5.2.0"
+
+when:
+(params.integrate_samples && (params.integrate_samples == "yes")) || !params.integrate_samples
 
 
 script:
 
+output_dir = "integration_result"
 """
+mkdir -p ${output_dir}
+
+# Resolve absolute paths using realpath
+RDS_PATHS=\$(printf "%s," \$(realpath ${in_seurats})) 
+RDS_PATHS=\${RDS_PATHS%,}  # Remove trailing comma
+
+echo "Resolved RDS files: \$RDS_PATHS"
+
 echo "listing current directory: \$(ls -l .)"
 
 render-integrated-anlys.R \
-  -x \$(which integrated-anlys-visiumhd.Rmd) \
-  -i "\$(readlink -f ${spaceranger_sample_out})" \
-  -s "${sample_id}" \
-  -n ${number_cells} \
-  -m "LeverageScore" \
-  -a "${assay}" \
-  -o "\$(readlink -f ${sample_outdir})"
-  -p ${npcs}
-
-render-integrated-anlys.R \
--r "output_directory/SD-A1_processed.rds,output_directory/SD-D1_processed.rds" \
--t .008um \
--n ${normalization_method} \
--p ${npcs} \
+-r "\$RDS_PATHS" \
+-t "${target_assay}" \
+-n "${normalization_method}" \
+-p "${npcs}" \
 -i \$(which integrated-anlys-visiumhd.Rmd) \
--o integration_result
+-o "\$(readlink -f ${output_dir})"
 
 """
 }
@@ -402,9 +405,15 @@ g_33_directory00 = SpatialSeuratAnalysis.out.g_33_directory00
 g_33_rdsFile10_g_35 = SpatialSeuratAnalysis.out.g_33_rdsFile10_g_35
 
 
-IntegrateSeurats(g_33_rdsFile10_g_35.collect(),g_42_1_g_35,g_43_2_g_35)
+if (!((params.integrate_samples && (params.integrate_samples == "yes")) || !params.integrate_samples)){
+g_33_rdsFile10_g_35.set{g_35_rdsFile00_g_37}
+g_35_outputFileHTML11 = Channel.empty()
+} else {
+
+IntegrateSeurats(g_33_rdsFile10_g_35.collect(),g_42_1_g_35,g_43_2_g_35,g_40_3_g_35)
 g_35_rdsFile00_g_37 = IntegrateSeurats.out.g_35_rdsFile00_g_37
 g_35_outputFileHTML11 = IntegrateSeurats.out.g_35_outputFileHTML11
+}
 
 
 Create_h5ad(g_35_rdsFile00_g_37)

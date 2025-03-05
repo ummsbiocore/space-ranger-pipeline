@@ -31,6 +31,24 @@ library(patchwork)
 library(dplyr)
 ```
 
+```{r setup_memory, echo=TRUE}
+# Get number of logical cores
+num_cores <- parallel::detectCores(logical = TRUE)
+message(paste("Detected cores:", num_cores))
+
+# Get total memory (in MiB)
+total_mem <- as.numeric(system("awk '/MemTotal/ {print $2}' /proc/meminfo", intern = TRUE)) / 1024 # Convert from KiB to MiB
+
+# Reserve 20% for system use, get 80% of total memory
+available_mem <- total_mem * 0.8 # In MiB
+
+# Set future.globals.maxSize to available memory in bytes
+max_future_size <- available_mem * 1024^2 # Convert MiB to bytes
+options(future.globals.maxSize = max_future_size)
+
+message(paste("Set future.globals.maxSize to:", round(max_future_size / 1024^3, 2), "GiB"))
+```
+
 ```{r set_params, echo=FALSE}
 rds_paths <- params$rds_paths
 target_assay <- params$target_assay
@@ -202,7 +220,7 @@ spatial_seurat_plots <- SpatialDimPlot(merged_object,
 
 ```{r plot_seurat_spatials, results = "asis", echo = FALSE}
 for (i in seq_along(spatial_seurat_plots)) {
-  catHeader(spatial_seurat_plots$labels$title, 3)
+  catHeader(text = spatial_seurat_plots[[i]]$labels$title, level = 3)
   print(spatial_seurat_plots[[i]])
 }
 ```
