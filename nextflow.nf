@@ -4,33 +4,24 @@ params.outdir = 'results'
 
 if (!params.reference_genome){params.reference_genome = ""} 
 if (!params.probe_set){params.probe_set = ""} 
-if (!params.reads){params.reads = ""} 
-if (!params.image_zip_archive){params.image_zip_archive = ""} 
-if (!params.mate){params.mate = ""} 
 if (!params.default_assay){params.default_assay = ""} 
-if (!params.Metadata){params.Metadata = ""} 
 if (!params.npcs){params.npcs = ""} 
 if (!params.normalization_method){params.normalization_method = ""} 
+if (!params.samplesheet){params.samplesheet = ""} 
 
-g_8_1_g_3 = file(params.reference_genome, type: 'any')
+g_8_0_g_3 = file(params.reference_genome, type: 'any')
 g_9_2_g_3 = file(params.probe_set, type: 'any')
-if (params.reads){
-Channel
-	.fromFilePairs( params.reads,checkExists:true , size: params.mate == "single" ? 1 : params.mate == "pair" ? 2 : params.mate == "triple" ? 3 : params.mate == "quadruple" ? 4 : -1 ) 
-	.set{g_11_3_g_3}
-  } else {  
-	g_11_3_g_3 = Channel.empty()
- }
-
-g_13_0_g_3 = file(params.image_zip_archive, type: 'any')
-Channel.value(params.mate).set{g_18_4_g_3}
 Channel.value(params.default_assay).set{g_40_1_g_33}
 (g_40_3_g_35) = [g_40_1_g_33]
-g_41_5_g_3 = file(params.Metadata, type: 'any')
 Channel.value(params.npcs).set{g_42_1_g_35}
 (g_42_2_g_33) = [g_42_1_g_35]
 Channel.value(params.normalization_method).set{g_43_2_g_35}
 (g_43_3_g_33) = [g_43_2_g_35]
+if (params.samplesheet){
+   Channel.fromPath(params.samplesheet, type: 'any').map{ file -> tuple(file.baseName, file) }.set{g_44_1_g_3}
+} else {
+	g_44_1_g_3 = Channel.empty()
+}
 
 //* autofill
 if ($HOSTNAME == "default"){
@@ -41,79 +32,80 @@ if ($HOSTNAME == "default"){
 //* platform
 //* autofill
 
-process Space_Ranger_Count {
+process Space_Ranger {
 
-publishDir params.outdir, mode: 'copy', saveAs: {filename -> if (filename =~ /${name}.tar.gz$/) "space_ranger_output_tarball/$filename"}
+publishDir params.outdir, mode: 'copy', saveAs: {filename -> if (filename =~ /${sample_id}.tar.gz$/) "space_ranger_output_tarball/$filename"}
 input:
- path in_cyt_assist_img_archive
  path reference_genome
- path probe_set_csv
- tuple val(name), file(reads)
- val mate
- path Metadata
+ tuple val(sample_id), file(fastq_1), file(fastq_2), file(target_cytassist_img), file(target_microscope_image)
+ path probe_set
 
 output:
- tuple val(name), file("${name}.tar.gz")  ,emit:g_3_space_ranger_out_targz00_g_31 
+ tuple val(sample_id), file("${sample_id}.tar.gz")  ,emit:g_3_space_ranger_out_targz00_g_31 
+ path "microscope.brightfield_image.tif" ,optional:true  ,emit:g_3_tiff_file11 
 
+disk 1500.GB 
 container "quay.io/viascientific/spaceranger:3.1.2"
+
 
 script:
 
-sample_id = name
-nameAll = reads.toString()
-nameArray = nameAll.split(' ')
-if (mate == "pair"){
-    read1 = nameArray[0]
-    read2 = nameArray[1]
-    if (nameAll.contains('.gz')) {
-        runGzip = ''
-    } else {
-    	read1raw = read1
-        read2raw = read2
-        read1 = read1raw + ".gz"
-        read2 = read2raw + ".gz"
-        runGzip = "gzip -f ${read1raw} ${read2raw}"
-    }
-    mvReads = "mv " +read1 +" READS/"+ name + "_S1_L001_R1_001.fastq.gz && mv " +read2 +" READS/"+ name + "_S1_L001_R2_001.fastq.gz"  
+in_cyt_assist = target_cytassist_img.toString().replaceFirst(/\.gz$/, '')
+
+in_microscope_img = ""
+in_pregz_microscope_img = ""
+
+if (target_microscope_image && target_microscope_image.exists() && target_microscope_image.size() > 0) {
+	in_pregz_microscope_img = target_microscope_image.toString()
+    in_microscope_img = target_microscope_image.toString().replaceFirst(/\.gz$/, '')
 } else {
-    read1 = nameArray[0]
-    if (nameAll.contains('.gz')) {
-        runGzip = ''
-    } else {
-    	read1raw = read1
-        read1 = read1raw + ".gz"
-        runGzip = "gzip -f ${read1raw}"
-    }
-    mvReads = "mv " +read1 +" READS/"+ name + "_S1_L001_R1_001.fastq.gz"
+    println "No valid microscope image provided or the file is empty."
 }
 
+
+println "FASTQ 1: $fastq_1\nFASTQ 2: $fastq_2"
+println "CytAssist Image: $in_cyt_assist\nMicroscope image: $in_microscope_img"
+mvReads = "mv $fastq_1 $fastq_2 READS/"
+
 localmem = task.memory.toGiga().intValue()
-localcores = task.cpus -2
+localcores = task.cpus - 2
 
 """
 echo "=======Prepare Reads======="
-# The following naming for FASTQ files is expected ${name}_S1_L00[Lane Number]_[Read Type]_001.fastq.gz
-$runGzip
+# The following naming for FASTQ files is expected {sample_id}_S1_L00[Lane Number]_[Read Type]_001.fastq.gz
+
 mkdir READS
 $mvReads
 
 ls -l READS
 
 echo "=======Variables======="
-echo "Reads: $reads"
 echo "Sample name: $sample_id"
 
-export usable_cores=\$(( \$(nproc) -2 ))
 echo "Spaceranger count requested cores: $localcores"
 echo "Spaceranger count requested memory: $localmem"
 
 echo "=======Extract Cytassist archive======="
-mkdir -p IMAGES
 
-unzip -j $in_cyt_assist_img_archive -d IMAGES || true
+if [[ "$target_cytassist_img" == *.gz ]]; then
+    echo "Gunzip CytAssist image"
+    gunzip -c "$target_cytassist_img" > "$in_cyt_assist"
+fi
 
-echo "=======Inferring correct Cytassist image======="
-export inferred_cyt_image=\$(find_slide.sh IMAGES ${Metadata} ${name})
+echo "=======Microscope Image handling======="
+
+if [[ "$in_pregz_microscope_img" == *.gz ]]; then
+    echo "Gunzip Microscope image"
+    gunzip -c "$in_pregz_microscope_img" > "${in_microscope_img}"
+fi
+
+if [ -f "$in_microscope_img" ]; then
+	echo "Microscope image provided"
+    export microscope_cmd="--image ${in_microscope_img}"
+else
+	echo "No microscope image provided"
+    export microscope_cmd=""
+fi
 
 echo "=======Preparing reference======="
 echo "Reference: $reference_genome"
@@ -122,19 +114,23 @@ tar -C REF/ --strip-components=1 -xzf $reference_genome
 
 echo "=======Running Spaceranger======="
 spaceranger count \
-    --id="${name}" \
+    --id="${sample_id}" \
     --sample="$sample_id" \
 	--transcriptome="REF" \
 	--fastqs="READS" \
-	--probe-set="$probe_set_csv" \
-	--cytaimage="\$inferred_cyt_image" \
+	--probe-set="$probe_set" \
+	--cytaimage="$in_cyt_assist" \
 	--localcores="$localcores"\
 	--localmem="$localmem" \
 	--disable-ui \
-	--create-bam=false
-	
+	--create-bam=false \$microscope_cmd
+
 echo "=======Processing Spaceranger outputs======="
-tar -zcf ${name}.tar.gz ${name}
+tar --no-same-owner -zcf ${sample_id}.tar.gz ${sample_id}
+
+if [ -f "$in_microscope_img" ]; then
+	mv "${in_microscope_img}" "microscope.brightfield_image.tif"
+fi
 """
 
 }
@@ -299,7 +295,7 @@ input:
  val target_assay
 
 output:
- path "integration_result/integrated.rds"  ,emit:g_35_rdsFile00_g_37 
+ path "integration_result/integrated.rds"  ,emit:g_35_rdsFile00_g_45 
  path "integration_result/integration_analysis.html"  ,emit:g_35_outputFileHTML11 
 
 container "quay.io/viascientific/spatial-seurat:5.2.0"
@@ -349,9 +345,9 @@ input:
  path seurat_obj
 
 output:
- path "*.h5ad"  ,emit:g_37_h5ad_file00 
+ path "*.h5ad"  ,emit:g_45_h5ad_file00 
 
-label 'scrna_seurat'
+container "quay.io/kyle92/spatial-seurat:5.2.3"
 
 script:
 """
@@ -361,6 +357,7 @@ script:
 library(Seurat)
 library(SeuratDisk)
 
+stopifnot(file.exists("${seurat_obj}"))
 # read data
 seurat_obj <- readRDS("${seurat_obj}")
 
@@ -383,9 +380,10 @@ Convert(paste0(seu_name,".h5Seurat"), dest = "h5ad")
 workflow {
 
 
-Space_Ranger_Count(g_13_0_g_3,g_8_1_g_3,g_9_2_g_3,g_11_3_g_3,g_18_4_g_3,g_41_5_g_3)
-g_3_space_ranger_out_targz00_g_31 = Space_Ranger_Count.out.g_3_space_ranger_out_targz00_g_31
+Space_Ranger(g_8_0_g_3,g_44_1_g_3.map{i-> return i[1]}.splitCsv(header: true, sep: '\t').map { line -> tuple(line.sample_name, file(line.fastq_1), file(line.fastq_2), file(line.cyt_assist_image), line.microscope_image?.trim()?file(line.microscope_image):null )},g_9_2_g_3)
+g_3_space_ranger_out_targz00_g_31 = Space_Ranger.out.g_3_space_ranger_out_targz00_g_31
 (g_3_space_ranger_out_targz00_g_33) = [g_3_space_ranger_out_targz00_g_31]
+g_3_tiff_file11 = Space_Ranger.out.g_3_tiff_file11
 
 
 Space_Ranger_Adapter(g_3_space_ranger_out_targz00_g_31)
@@ -406,18 +404,18 @@ g_33_rdsFile10_g_35 = SpatialSeuratAnalysis.out.g_33_rdsFile10_g_35
 
 
 if (!((params.integrate_samples && (params.integrate_samples == "yes")) || !params.integrate_samples)){
-g_33_rdsFile10_g_35.set{g_35_rdsFile00_g_37}
+g_33_rdsFile10_g_35.set{g_35_rdsFile00_g_45}
 g_35_outputFileHTML11 = Channel.empty()
 } else {
 
 IntegrateSeurats(g_33_rdsFile10_g_35.collect(),g_42_1_g_35,g_43_2_g_35,g_40_3_g_35)
-g_35_rdsFile00_g_37 = IntegrateSeurats.out.g_35_rdsFile00_g_37
+g_35_rdsFile00_g_45 = IntegrateSeurats.out.g_35_rdsFile00_g_45
 g_35_outputFileHTML11 = IntegrateSeurats.out.g_35_outputFileHTML11
 }
 
 
-Create_h5ad(g_35_rdsFile00_g_37)
-g_37_h5ad_file00 = Create_h5ad.out.g_37_h5ad_file00
+Create_h5ad(g_35_rdsFile00_g_45)
+g_45_h5ad_file00 = Create_h5ad.out.g_45_h5ad_file00
 
 
 }
