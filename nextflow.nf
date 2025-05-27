@@ -347,32 +347,41 @@ input:
 output:
  path "*.h5ad"  ,emit:g_45_h5ad_file00 
 
-container "quay.io/kyle92/spatial-seurat:5.2.3"
+container "quay.io/kyle92/spatial-seurat:5.4.0"
 
 script:
+seu_name = seurat_obj.baseName.minus(".rds") // More robust string manipulation
+h5seurat_filename = "${seu_name}.h5Seurat"
+h5ad_output_filename = "${seu_name}.h5ad"
+
 """
 #!/usr/bin/env Rscript
 
-# libraries
+# R Libraries
 library(Seurat)
 library(SeuratDisk)
+library(glue)
 
-stopifnot(file.exists("${seurat_obj}"))
-# read data
 seurat_obj <- readRDS("${seurat_obj}")
 
+# Convert factors to characters for HDF5 export consistency
 for (var in colnames(seurat_obj@meta.data)) {
   if (is.factor(seurat_obj@meta.data[,var])) {
+    message(glue("Converting factor column '{var}' to character."))
     seurat_obj@meta.data[,var]=as.character(seurat_obj@meta.data[,var])
   }
 }
 
-# save h5ad file
-seu_name <- gsub(".rds","","${seurat_obj}")
-SaveH5Seurat(seurat_obj, filename = paste0(seu_name,".h5Seurat"))
-Convert(paste0(seu_name,".h5Seurat"), dest = "h5ad")
-"""
+# Save h5Seurat file
+# ADDED: save.layer.data = TRUE is critical for Seurat V5 objects
+message(glue("Saving Seurat object to H5Seurat: ${h5seurat_filename}"))
+SaveH5Seurat(seurat_obj, filename = "${h5seurat_filename}", save.layer.data = TRUE)
 
+# --- Execute the Python conversion script ---
+message(glue("Executing Python conversion script 'h5seurat_to_h5ad_converter.py'"))
+system("h5seurat_to_h5ad_converter.py ${h5seurat_filename} ${h5ad_output_filename}")
+
+"""
 
 }
 
