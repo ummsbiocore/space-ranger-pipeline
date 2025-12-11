@@ -330,7 +330,7 @@ varplot
 pca_attr <- paste0("pca.", target_bin)
 
 object <- ScaleData(object)
-object <- RunPCA(object, reduction.name = pca_attr, npcs = 100)
+object <- RunPCA(object, reduction.name = pca_attr, npcs = npcs)
 ```
 
 Elbow plots are used to determine the optimal number of principal components to retain for downstream analyses. The plot shows the standard deviation of each principal component, with a clear "elbow" point indicating the optimal number of components to retain. The elbow point is where the standard deviation curve starts to flatten, suggesting that additional components capture diminishing variance. Assess your input PC (green) versus the detected elbow (red).
