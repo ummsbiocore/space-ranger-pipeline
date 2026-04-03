@@ -45,7 +45,7 @@ output:
  path "microscope.brightfield_image.tif" ,optional:true  ,emit:g_3_tiff_file11 
 
 disk 1500.GB 
-container "quay.io/viascientific/spaceranger:3.1.2"
+container "quay.io/ummsbiocore/spaceranger:3.1.2"
 
 
 script:
@@ -164,7 +164,7 @@ output:
  tuple val(name), file("${name}_raw_feature_bc_matrix.h5")  ,emit:g_31_h5_file77 
  path "${name}_outs"  ,emit:g_31_outputDir88 
 
-container "quay.io/viascientific/spaceranger:3.1.2"
+container "quay.io/ummsbiocore/spaceranger:3.1.2"
 
 script:
 
@@ -229,7 +229,7 @@ output:
  path "${sample_id}_seurat"  ,emit:g_33_directory00 
  path "${sample_id}_seurat/${sample_id}_processed.rds"  ,emit:g_33_rdsFile10_g_35 
 
-container "quay.io/viascientific/spatial-seurat:5.2.0"
+container "quay.io/ummsbiocore/spatial-seurat:5.2.0"
 
 
 script:
@@ -298,7 +298,7 @@ output:
  path "integration_result/integrated.rds"  ,emit:g_35_rdsFile00_g_45 
  path "integration_result/integration_analysis.html"  ,emit:g_35_outputFileHTML11 
 
-container "quay.io/viascientific/spatial-seurat:5.2.0"
+container "quay.io/ummsbiocore/spatial-seurat:5.2.0"
 
 when:
 (params.integrate_samples && (params.integrate_samples == "yes")) || !params.integrate_samples
