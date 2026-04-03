@@ -1,0 +1,3 @@
+This pipeline is designed to run the Space Ranger software (v3.0 and later) to analyze Visium HD Spatial Gene Expression datasets. It supports datasets generated from formalin-fixed paraffin-embedded (FFPE) human or mouse samples processed using the Visium CytAssist instrument.
+
+With this pipeline, researchers can seamlessly handle high-resolution spatial transcriptomics data, unlocking insights into tissue-specific gene expression patterns. By leveraging Space Ranger’s advanced algorithms, the process enables accurate mapping of gene expression to tissue structures, providing crucial context for understanding biological processes.
