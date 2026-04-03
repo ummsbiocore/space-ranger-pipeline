@@ -1,0 +1,232 @@
+---
+title: "Integration of Spatial Transcriptomics Samples"
+author: "Steve Osazuwa"
+date: "`r format(Sys.time(), '%d %B, %Y')`"
+output:
+  html_document:
+    code_folding: hide
+    self_contained: true
+    toc: true
+    toc_float: true
+    toc_depth: 3
+    theme: united
+params:
+  rds_paths: 
+    - "output_directory/SD-A1_processed.rds"
+    - "output_directory/SD-D1_processed.rds"
+  target_assay: "Spatial.008um"
+  output_directory: "output_directory_integrated"
+  normalization_method: "LogNormalize"
+  npcs: 20
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+```
+
+```{r libraries}
+library(Seurat)
+library(ggplot2)
+library(patchwork)
+library(dplyr)
+```
+
+```{r setup_memory, echo=TRUE}
+# Get number of logical cores
+num_cores <- parallel::detectCores(logical = TRUE)
+message(paste("Detected cores:", num_cores))
+
+# Get total memory (in MiB)
+total_mem <- as.numeric(system("awk '/MemTotal/ {print $2}' /proc/meminfo", intern = TRUE)) / 1024 # Convert from KiB to MiB
+
+# Reserve 20% for system use, get 80% of total memory
+available_mem <- total_mem * 0.8 # In MiB
+
+# Set future.globals.maxSize to available memory in bytes
+max_future_size <- available_mem * 1024^2 # Convert MiB to bytes
+options(future.globals.maxSize = max_future_size)
+
+message(paste("Set future.globals.maxSize to:", round(max_future_size / 1024^3, 2), "GiB"))
+```
+
+```{r set_params, echo=FALSE}
+rds_paths <- params$rds_paths
+target_assay <- params$target_assay
+output_directory <- params$output_directory
+normalization_method <- params$normalization_method
+npcs <- params$npcs
+```
+
+```{r, helper_funcs, echo=FALSE}
+# From: https://stackoverflow.com/questions/53444333/dynamic-tabsets-with-multiple-plots-r-markdown
+catHeader <- function(text = "", level = 3) {
+  cat(paste0(
+    "\n\n",
+    paste(rep("#", level), collapse = ""),
+    " ", text, "\n"
+  ))
+}
+```
+
+# Overview
+
+This document performs integration of preprocessed Visium HD spatial datasets. Input data should be preprocessed using `sample-anlys.Rmd` which performs:
+
+- Quality control and filtering
+- Normalization and scaling
+- Variable feature selection
+
+```{r update_metadata}
+# Extract sample names from the RDS paths
+sample_names <- sapply(params$rds_paths, function(path) {
+  sub("_.*", "", basename(tools::file_path_sans_ext(path)))
+})
+```
+
+```{r load-data}
+object.list <- list()
+# Loop through RDS paths and load Seurat objects
+for (i in seq_along(params$rds_paths)) {
+  object.list[[i]] <- readRDS(params$rds_paths[i])
+  object.list[[i]] <- AddMetaData(object.list[[i]], metadata = sample_names[[i]], col.name = "sample_id")
+}
+
+# Create output directory if it doesn't exist
+dir.create(params$output_directory, showWarnings = FALSE, recursive = TRUE)
+```
+
+# Samples overview
+
+```{r merge_samples}
+# Merge all objects
+merged_object <- merge(object.list[[1]],
+  y = object.list[-1],
+  add.cell.ids = names(object.list)
+)
+```
+
+```{r visualize_samples}
+# Visualize merged data
+sample_umi_counts <- VlnPlot(merged_object,
+  features = paste0("nCount_", params$target_assay),
+  group.by = "sample_id",
+  pt.size = 0
+) +
+  ggtitle("UMI Counts Across Samples")
+
+sample_umi_counts
+```
+
+```{r sample_layer}
+target_assay <- params$target_assay
+# Sample Layer Merged object
+
+# merged_object <- JoinLayers(merged_object)
+merged_object <- JoinLayers(merged_object, assay = target_assay)
+
+merged_object[[target_assay]] <- split(merged_object[[target_assay]], f = merged_object$sample_id)
+```
+
+# Sketch Object
+
+```{r sketch_samples_workup}
+merged_object <- NormalizeData(merged_object, normalization.method = normalization_method)
+merged_object <- FindVariableFeatures(merged_object)
+```
+
+```{r sketching}
+merged_object <- SketchData(object = merged_object, ncells = 5000, method = "LeverageScore", sketched.assay = "sketch")
+```
+
+# Integrate Sketched Object
+
+```{r find_clusters}
+DefaultAssay(merged_object) <- "sketch"
+merged_object <- FindVariableFeatures(merged_object, verbose = TRUE)
+merged_object <- ScaleData(merged_object, verbose = TRUE)
+merged_object <- RunPCA(merged_object, verbose = TRUE)
+```
+
+```{r integrate_data}
+# integrate the datasets
+# This need work. For some reason it passes when verbose = TRUE and fails when verbose = FALSE????
+merged_object <- IntegrateLayers(merged_object,
+  method = RPCAIntegration, orig = "pca", new.reduction = "integrated.rpca",
+  dims = 1:npcs, k.anchor = 20, verbose = TRUE
+)
+```
+
+```{r cluster_data}
+# cluster the integrated data
+merged_object <- FindNeighbors(merged_object, reduction = "integrated.rpca", dims = 1:npcs)
+merged_object <- FindClusters(merged_object, resolution = 2)
+```
+
+```{r sketch_umap}
+merged_object <- RunUMAP(merged_object, reduction = "integrated.rpca", dims = 1:npcs, return.model = TRUE, verbose = FALSE)
+```
+
+
+# Project to full Dataset {.tabset}
+
+```{r project_data}
+merged_object <- ProjectIntegration(object = merged_object, sketched.assay = "sketch", assay = target_assay, reduction = "integrated.rpca")
+
+# Had to increase memory for future processing: options(future.globals.maxSize = 1.5 * 1024^3)
+merged_object <- ProjectData(
+  object = merged_object, sketched.assay = "sketch", assay = target_assay, sketched.reduction = "integrated.rpca.full",
+  full.reduction = "integrated.rpca.full", dims = 1:npcs, verbose = TRUE
+)
+```
+
+## Projected UMAP
+
+UMAP plot of the integrated data projected to the full dataset.
+
+```{r projected_umap_create}
+merged_object <- RunUMAP(merged_object,
+  reduction = "integrated.rpca.full", dims = 1:npcs, reduction.name = "umap.full",
+  reduction.key = "UMAP_full_"
+)
+```
+
+```{r projected_umap_plot}
+DimPlot(merged_object, reduction = "umap.full", group.by = "sample_id")
+```
+
+## Projected Data: Spatial Clusters {.tabset}
+
+```{r spatial_project_create}
+# Create Spatial Images with Seurat clusters colored
+seurat_cluster_name <- paste0("seurat_cluster.", target_assay)
+
+# Get unique cluster values from the data frame column
+cluster_values <- sort(unique(as.numeric(merged_object[[seurat_cluster_name]][, 1])))
+if (length(cluster_values) == 0) {
+  stop("No cluster values found")
+}
+
+# Create color palette based on cluster values
+color_palette <- scales::hue_pal()(length(cluster_values))
+names(color_palette) <- cluster_values
+
+# Create spatial plot colored by clusters
+spatial_seurat_plots <- SpatialDimPlot(merged_object,
+  group.by = seurat_cluster_name,
+  combine = FALSE,
+  cols = color_palette
+)
+```
+
+```{r plot_seurat_spatials, results = "asis", echo = FALSE}
+for (i in seq_along(spatial_seurat_plots)) {
+  catHeader(text = spatial_seurat_plots[[i]]$labels$title, level = 3)
+  print(spatial_seurat_plots[[i]])
+}
+```
+
+```{r save_output_integrated_rds}
+# Save the integrated object
+merged_object[["sketch"]] <- JoinLayers(merged_object[["sketch"]])
+saveRDS(merged_object, file = file.path(params$output_directory, "integrated.rds"))
+```
